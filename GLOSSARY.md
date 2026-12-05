@@ -23,3 +23,7 @@ Wycofanie rekordu ze zwykłego użycia z zachowaniem go do celowego odczytu. Met
 **Wykonawca operacji**
 
 Użytkownik, w którego imieniu wykonano operację, albo system, gdy działa z własnej inicjatywy. Jeśli ustalenie wykonawcy jest niemożliwe, uznajemy go za nieznanego.
+
+**Zdarzenie integracyjne modułu**
+
+Publiczna informacja wydawcy o zatwierdzonym fakcie biznesowym, na który mogą reagować inne moduły.

@@ -6,6 +6,8 @@ status: accepted
 
 Mediator obsługuje polecenia i zapytania wewnątrz modułu, z dokładnie jednym handlerem na komunikat. Komunikacja między modułami odbywa się przez ich publiczne API. Komunikaty i handlery korzystają z kontraktów należących do projektu, aby wymiana biblioteki mediatora nie wymagała ich zmiany. Akceptujemy koszt utrzymywania adapterów, aby zachować tę niezależność.
 
+[ADR 0007](0007-module-integration-events.md) rozszerza publiczny kontrakt modułu o zdarzenia integracyjne.
+
 Pierwszą implementacją będzie MediatR. Polecenia i zapytania mają osobne kontrakty projektu: `ICommand<TResult>` i `IQuery<TResult>` oraz odpowiadające im kontrakty handlerów. Własny kontrakt pipeline’u pozwala wykonywać wspólną logikę przed i po handlerze w określonej kolejności, bez uzależniania tej logiki od MediatR.
 
 Zachowania pipeline’u wykonują się w kolejności rejestracji: pierwsze otacza kolejne i handler. Zachowanie może zwrócić wynik bez uruchomienia dalszej części pipeline’u. Mechanizm nie ponawia automatycznie wykonania handlera.
