@@ -5,8 +5,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Tools.Http.Validation;
 
-internal sealed class RequestValidationFilter(Func<EndpointFilterInvocationContext, object?> getRequest, Type validatorType) : IEndpointFilter
+internal sealed class RequestValidationFilter(
+    Func<EndpointFilterInvocationContext, object?> getRequest, Type validatorType, JsonPropertyPathMapper pathMapper) : IEndpointFilter
 {
+    private readonly Func<EndpointFilterInvocationContext, object?> getRequest = getRequest;
+    private readonly Type validatorType = validatorType;
+    private readonly JsonPropertyPathMapper pathMapper = pathMapper;
+
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         HttpContext http = context.HttpContext;
@@ -20,6 +25,8 @@ internal sealed class RequestValidationFilter(Func<EndpointFilterInvocationConte
 
         return validation.IsValid
             ? await next(context).ConfigureAwait(false)
-            : TypedResults.ValidationProblem(validation.ToDictionary());
+            : TypedResults.ValidationProblem(validation.Errors
+                .GroupBy(error => pathMapper.Map(error.PropertyName), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Select(error => error.ErrorMessage).ToArray(), StringComparer.Ordinal));
     }
 }

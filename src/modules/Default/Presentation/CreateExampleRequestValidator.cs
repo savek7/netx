@@ -6,6 +6,6 @@ internal sealed class CreateExampleRequestValidator : AbstractValidator<CreateEx
 {
     public CreateExampleRequestValidator()
     {
-        RuleFor(request => request.Name).NotEmpty().OverridePropertyName("name");
+        RuleFor(request => request.Name).NotEmpty();
     }
 }
