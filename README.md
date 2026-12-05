@@ -114,8 +114,10 @@ Scalar pod adresem `http://localhost:8080/scalar` oraz kontrakt JSON pod adresem
 uruchomionego API. Adresy wymagają dostępu sieciowego do hosta i nie są dostępne
 w środowiskach Staging ani Production.
 
-Każde `dotnet build src/Web/Web.csproj` generuje kontrakt Development w pliku
+Kompilacja hosta generuje kontrakt Development w pliku
 `src/Web/obj/openapi/netx.json`, bez uruchomionej bazy danych i bez migracji.
+Po zmianie endpointów wyłącznie w projekcie modułu odśwież plik poleceniem
+`dotnet build src/Web/Web.csproj -t:Rebuild`.
 Ten ignorowany przez Git plik wynikowy można udostępnić niezależnie od hosta.
 Przykładowe polecenie dla agenta: „Przeczytaj `src/Web/obj/openapi/netx.json`
 i zaimplementuj klienta endpointów examples”. Warstwa Presentation modułu
@@ -165,10 +167,14 @@ else
 ```
 
 Tworzenie przez HTTP i `IExampleApi` wykonuje to samo polecenie `CreateExample`.
-Obie metody `IExampleApi` zwracają `Result<ExampleRecord>`. Brak nazwy oraz nazwa
-pusta lub złożona z samych białych znaków powodują błąd `Validation` z kodem
-`example.invalid_name`. Endpoint mapuje go na HTTP 400, a po udanym utworzeniu
-zwraca HTTP 201 i nagłówek `Location`.
+Host stosuje wspólny filtr do endpointów modułów. Filtr sprawdza ciało żądania
+po odczytaniu JSON, jeśli dla tego typu jest zarejestrowany walidator.
+Brak pola `name`, wartość `null`, pusty tekst lub same białe znaki
+powodują HTTP 400 z odpowiedzią `ValidationProblemDetails` i listą komunikatów
+w `errors.name`. Po udanym utworzeniu endpoint zwraca HTTP 201 i nagłówek `Location`.
+
+Obie metody `IExampleApi` zwracają `Result<ExampleRecord>`. Wywołanie `CreateAsync`
+bez poprawnej nazwy zwraca błąd `Validation` z kodem `example.invalid_name`.
 
 ## Pipeline poleceń i zapytań
 

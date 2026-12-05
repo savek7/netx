@@ -1,5 +1,6 @@
 using System.Reflection;
 using Scalar.AspNetCore;
+using Tools.Http.Validation;
 using Tools.Logging;
 using Web;
 
@@ -32,6 +33,8 @@ app.MapGet("/", () =>
     return "OK";
 }); 
 
-modules.MapEndpoints(app, app.Environment);
+RouteGroupBuilder moduleEndpoints = app.MapGroup("");
+moduleEndpoints.AddRequestValidation();
+modules.MapEndpoints(moduleEndpoints, app.Environment);
 
 await app.RunAsync();

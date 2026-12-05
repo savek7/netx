@@ -26,7 +26,7 @@ internal static class ExampleEndpoints
             {
                 operation.RequestBody!.Content!["application/json"].Example = new JsonObject { ["name"] = "Example" };
                 operation.Responses!["201"].Description = "Created; the Location header identifies the new record.";
-                operation.Responses["400"].Description = "The name is blank or missing.";
+                operation.Responses["400"].Description = "The name is blank or missing. Validation messages are listed under errors.name.";
                 return Task.CompletedTask;
             });
         group.MapGet("/{id:guid}", Get)
@@ -40,7 +40,7 @@ internal static class ExampleEndpoints
             });
     }
 
-    private static async Task<Results<Created<ExampleResponse>, BadRequest>> Create(CreateExampleRequest request, ICommandMediator mediator, CancellationToken cancellationToken)
+    private static async Task<Results<Created<ExampleResponse>, BadRequest>> Create(ICommandMediator mediator, CreateExampleRequest request, CancellationToken cancellationToken)
     {
         Result<ExampleRecord> result = await mediator.SendAsync(new CreateExample(request.Name), cancellationToken);
 
