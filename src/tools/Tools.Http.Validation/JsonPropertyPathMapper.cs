@@ -19,16 +19,24 @@ internal sealed class JsonPropertyPathMapper(Type requestType, JsonSerializerOpt
             int indexStart = segment.IndexOf('[', StringComparison.Ordinal);
             string memberName = indexStart < 0 ? segment : segment[..indexStart];
             JsonTypeInfo contract = serializerOptions.GetTypeInfo(currentType);
-            JsonPropertyInfo? property = contract.Properties.FirstOrDefault(candidate =>
-                candidate.AttributeProvider is MemberInfo member && member.Name == memberName)
-                ?? contract.Properties.FirstOrDefault(candidate => candidate.Name == memberName);
-            if (property is null)
+            if (contract.Kind == JsonTypeInfoKind.Enumerable && indexStart >= 0)
             {
-                break;
+                segments[i] = segment[indexStart..];
+            }
+            else
+            {
+                JsonPropertyInfo? property = contract.Properties.FirstOrDefault(candidate =>
+                    candidate.AttributeProvider is MemberInfo member && member.Name == memberName)
+                    ?? contract.Properties.FirstOrDefault(candidate => candidate.Name == memberName);
+                if (property is null)
+                {
+                    break;
+                }
+
+                segments[i] = property.Name + (indexStart < 0 ? "" : segment[indexStart..]);
+                currentType = property.PropertyType;
             }
 
-            segments[i] = property.Name + (indexStart < 0 ? "" : segment[indexStart..]);
-            currentType = property.PropertyType;
             while (indexStart >= 0 && currentType is not null)
             {
                 currentType = GetElementType(currentType);

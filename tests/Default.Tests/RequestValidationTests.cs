@@ -79,6 +79,49 @@ public sealed class RequestValidationTests
         Assert.Equal(["Email is required."], problem.Errors["osoby[1].email"]);
     }
 
+    [Theory]
+    [InlineData("/contact-array")]
+    [InlineData("/contact-list")]
+    public async Task ValidationErrorsUseJsonPathsForRootCollections(string path)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddScoped<IValidator<Contact[]>>(_ => new ContactArrayValidator());
+        builder.Services.AddScoped<IValidator<List<Contact>>>(_ => new ContactListValidator());
+
+        await using WebApplication app = builder.Build();
+        RouteGroupBuilder endpoints = app.MapGroup("");
+        endpoints.AddRequestValidation();
+        endpoints.MapPost("/contact-array", (Contact[] request, HttpContext context) =>
+        {
+            context.Response.Headers["X-Endpoint-Executed"] = "true";
+            return request;
+        });
+        endpoints.MapPost("/contact-list", (List<Contact> request, HttpContext context) =>
+        {
+            context.Response.Headers["X-Endpoint-Executed"] = "true";
+            return request;
+        });
+        await app.StartAsync();
+
+        using HttpClient client = app.GetTestClient();
+        using StringContent body = new("""[{"email":"valid"},{"email":""}]""", Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage response = await client.PostAsync(new Uri(path, UriKind.Relative), body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.False(response.Headers.Contains("X-Endpoint-Executed"));
+
+        ValidationProblemDetails? problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+
+        Assert.NotNull(problem);
+        Assert.Equal(400, problem.Status);
+        KeyValuePair<string, string[]> error = Assert.Single(problem.Errors);
+        Assert.Equal("[1].email", error.Key);
+        Assert.Equal(["Email is required."], error.Value);
+    }
+
     [Fact]
     public async Task ObjectRulesRunOnlyAfterAllFieldsOfThatObjectAreValid()
     {
@@ -183,6 +226,24 @@ public sealed class RequestValidationTests
         {
             RuleFor(period => period.StartYear).GreaterThan(0).WithMessage("Start year is required.");
             RuleFor(period => period.EndYear).GreaterThan(0).WithMessage("End year is required.");
+        }
+    }
+
+    private sealed class ContactArrayValidator : AbstractValidator<Contact[]>
+    {
+        public ContactArrayValidator()
+        {
+            RuleForEach(contacts => contacts).ChildRules(contact =>
+                contact.RuleFor(value => value.EmailAddress).NotEmpty().WithMessage("Email is required."));
+        }
+    }
+
+    private sealed class ContactListValidator : AbstractValidator<List<Contact>>
+    {
+        public ContactListValidator()
+        {
+            RuleForEach(contacts => contacts).ChildRules(contact =>
+                contact.RuleFor(value => value.EmailAddress).NotEmpty().WithMessage("Email is required."));
         }
     }
 
