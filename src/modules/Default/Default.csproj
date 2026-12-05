@@ -5,6 +5,8 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="FluentMigrator" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
     <InternalsVisibleTo Include="Default.Tests" />
     <InternalsVisibleTo Include="Default.IntegrationTests" />
     <ProjectReference Include="..\..\tools\Tools.Mediation\Tools.Mediation.csproj" />

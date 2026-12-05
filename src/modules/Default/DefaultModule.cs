@@ -1,4 +1,5 @@
 using Tools.Mediation.MediatR;
+using FluentValidation;
 using Modules.Defaults.Application;
 using Modules.Defaults.Infrastructure;
 using Modules.Defaults.Presentation;
@@ -35,6 +36,7 @@ internal sealed class DefaultModuleImplementation : IModule
         services.AddCommandHandler<CreateExample, CreateExampleHandler, ExampleRecord>();
         services.AddQueryHandler<GetExampleById, GetExampleByIdHandler, ExampleRecord>();
         services.AddScoped<IExampleApi, ExampleApi>();
+        services.AddValidatorsFromAssemblyContaining<DefaultModuleImplementation>(includeInternalTypes: true);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints, IHostEnvironment environment)

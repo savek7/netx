@@ -1,14 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Collections.Concurrent;
+using FluentValidation;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Defaults;
 using Modules.Defaults.Application;
 using Modules.Defaults.Domain;
+using Modules.Defaults.Presentation;
 using Modules.Defaults.PublicApi;
 using Tools.Modularity;
 using Tools.Mediation.MediatR;
@@ -29,7 +33,8 @@ public sealed class ModuleTests
         ServiceCollection services = new();
         services.AddMediation();
         module.RegisterServices(services);
-        services.AddSingleton<IExampleRepository>(new FakeExampleRepository());
+        FakeExampleRepository repository = new();
+        services.AddSingleton<IExampleRepository>(repository);
         using ServiceProvider provider = services.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
         IExampleApi api = scope.ServiceProvider.GetRequiredService<IExampleApi>();
@@ -47,6 +52,8 @@ public sealed class ModuleTests
             Assert.Equal(ErrorCategory.Validation, error.Category);
             Assert.Equal("example.invalid_name", error.Code);
         }
+
+        Assert.Equal(1, repository.Count);
     }
 
     [Fact]
@@ -64,6 +71,7 @@ public sealed class ModuleTests
         Assert.NotEqual(Guid.Empty, created.Id);
         Assert.Equal("From HTTP", created.Name);
         Assert.NotNull(response.Headers.Location);
+        Assert.Equal($"/default/examples/{created.Id}", response.Headers.Location.OriginalString);
         HttpExample? fetched = await client.GetFromJsonAsync<HttpExample>(response.Headers.Location);
         Assert.Equal(created, fetched);
         using IServiceScope scope = factory.Services.CreateScope();
@@ -75,8 +83,74 @@ public sealed class ModuleTests
         Assert.Equal(fromApi.Name, fetchedFromApi?.Name);
         using HttpResponseMessage missing = await client.GetAsync(new Uri($"/default/examples/{Guid.NewGuid()}", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-        using HttpResponseMessage invalid = await client.PostAsJsonAsync("/default/examples", new { Name = "  " });
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"name":null}""")]
+    [InlineData("""{"name":""}""")]
+    [InlineData("""{"name":" \t "}""")]
+    public async Task CreateRejectsMissingOrBlankNameWithoutSaving(string json)
+    {
+        await using TestFactory factory = new("Development");
+        using HttpClient client = factory.CreateClient();
+        using StringContent content = new(json, Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage response = await client.PostAsync(new Uri("/default/examples", UriKind.Relative), content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ValidationProblemDetails? problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(400, problem.Status);
+        KeyValuePair<string, string[]> error = Assert.Single(problem.Errors);
+        Assert.Equal("Name", error.Key);
+        Assert.NotEmpty(error.Value);
+        Assert.All(error.Value, message => Assert.False(string.IsNullOrWhiteSpace(message)));
+        Assert.Equal(0, factory.Repository.Count);
+    }
+
+    [Fact]
+    public async Task CreateAcceptsJsonWithoutARegisteredRequestValidator()
+    {
+        await using TestFactory factory = new("Development");
+        await using WebApplicationFactory<Program> withoutValidator = factory.WithWebHostBuilder(
+            builder => builder.ConfigureServices(services => services.RemoveAll<IValidator<CreateExampleRequest>>()));
+        using HttpClient client = withoutValidator.CreateClient();
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync("/default/examples", new { Name = "Without validator" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("""{"name":42}""")]
+    public async Task CreatePreservesBadRequestForUnreadableJson(string json)
+    {
+        await using TestFactory factory = new("Development");
+        using HttpClient client = factory.CreateClient();
+        using StringContent content = new(json, Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage response = await client.PostAsync(new Uri("/default/examples", UriKind.Relative), content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("Microsoft.AspNetCore.Http.BadHttpRequestException:", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(0, factory.Repository.Count);
+    }
+
+    [Fact]
+    public async Task CreateRejectsXmlWithoutSaving()
+    {
+        await using TestFactory factory = new("Development");
+        using HttpClient client = factory.CreateClient();
+        using StringContent content = new("<example><name>Example</name></example>", Encoding.UTF8, "application/xml");
+
+        using HttpResponseMessage response = await client.PostAsync(new Uri("/default/examples", UriKind.Relative), content);
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        Assert.Equal(0, factory.Repository.Count);
     }
 
     [Fact]
@@ -103,10 +177,17 @@ public sealed class ModuleTests
         Assert.False(string.IsNullOrWhiteSpace((string?)post["description"]));
         Assert.Equal("Example", (string?)post["requestBody"]!["content"]!["application/json"]!["example"]!["name"]);
         Assert.NotNull(post["responses"]!["201"]!["content"]!["application/json"]!["schema"]);
-        Assert.NotNull(post["responses"]!["400"]);
+        JsonNode? validationProblem = post["responses"]!["400"]?["content"]?["application/problem+json"]?["schema"];
+        Assert.NotNull(validationProblem);
+        Assert.Equal("#/components/schemas/HttpValidationProblemDetails", (string?)validationProblem["$ref"]);
+        JsonNode? errorMessages = runtime["components"]!["schemas"]!["HttpValidationProblemDetails"]?["properties"]?["errors"]?["additionalProperties"];
+        Assert.NotNull(errorMessages);
+        Assert.Equal("array", (string?)errorMessages["type"]);
+        Assert.Equal("string", (string?)errorMessages["items"]?["type"]);
         Assert.Equal("uuid", (string?)get["parameters"]![0]!["schema"]!["format"]);
         Assert.False(string.IsNullOrWhiteSpace((string?)get["parameters"]![0]!["description"]));
         Assert.NotNull(get["responses"]!["200"]!["content"]!["application/json"]!["schema"]);
+        Assert.Null(get["responses"]!["400"]);
         Assert.NotNull(get["responses"]!["404"]);
         Assert.NotNull(runtime["components"]!["schemas"]!["CreateExampleRequest"]!["properties"]!["name"]);
         Assert.NotNull(runtime["components"]!["schemas"]!["ExampleResponse"]!["properties"]!["id"]);
@@ -139,13 +220,15 @@ public sealed class ModuleTests
 
     private sealed class TestFactory(string environment) : WebApplicationFactory<Program>
     {
+        public FakeExampleRepository Repository { get; } = new();
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment(environment);
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IExampleRepository>();
-                services.AddSingleton<IExampleRepository>(new FakeExampleRepository());
+                services.AddSingleton<IExampleRepository>(Repository);
             });
         }
     }
@@ -153,6 +236,9 @@ public sealed class ModuleTests
     private sealed class FakeExampleRepository : IExampleRepository
     {
         private readonly ConcurrentDictionary<Guid, Example> examples = new();
+
+        public int Count => examples.Count;
+
         public Task AddAsync(Example example, CancellationToken cancellationToken = default)
         {
             examples[example.Id] = example;
