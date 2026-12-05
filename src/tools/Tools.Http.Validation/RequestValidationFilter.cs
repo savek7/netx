@@ -5,12 +5,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Tools.Http.Validation;
 
-internal sealed class RequestValidationFilter(int bodyIndex, Type validatorType) : IEndpointFilter
+internal sealed class RequestValidationFilter(Func<EndpointFilterInvocationContext, object?> getRequest, Type validatorType) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         HttpContext http = context.HttpContext;
-        if (http.Response.StatusCode >= StatusCodes.Status400BadRequest || context.Arguments[bodyIndex] is not object request)
+        if (http.Response.StatusCode >= StatusCodes.Status400BadRequest || getRequest(context) is not object request)
         {
             return await next(context).ConfigureAwait(false);
         }

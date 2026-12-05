@@ -34,24 +34,51 @@ public static class RequestValidationExtensions
             return next;
         }
 
-        ParameterInfo? bodyParameter = FindBodyParameter(context.MethodInfo, bodyType);
-        if (bodyParameter is null)
+        Func<EndpointFilterInvocationContext, object?>? getRequest = FindBodyAccessor(endpoint, context.MethodInfo, bodyType);
+        if (getRequest is null)
         {
             return next;
         }
 
-        RequestValidationFilter filter = new(bodyParameter.Position, validatorType);
+        RequestValidationFilter filter = new(getRequest, validatorType);
         endpoint.Metadata.Add(new ProducesResponseTypeMetadata(
             StatusCodes.Status400BadRequest, typeof(HttpValidationProblemDetails), ["application/problem+json"]));
 
         return invocation => filter.InvokeAsync(invocation, next);
     }
 
-    private static ParameterInfo? FindBodyParameter(MethodInfo handler, Type bodyType)
+    private static Func<EndpointFilterInvocationContext, object?>? FindBodyAccessor(
+        EndpointBuilder endpoint, MethodInfo handler, Type bodyType)
+    {
+        ParameterInfo? bodyParameter = FindBodyParameter(endpoint, bodyType);
+        if (bodyParameter is null)
+        {
+            return null;
+        }
+
+        if (bodyParameter.Member is not PropertyInfo property)
+        {
+            int bodyIndex = bodyParameter.Position;
+            return invocation => invocation.Arguments[bodyIndex];
+        }
+
+        ParameterInfo? container = handler.GetParameters().FirstOrDefault(parameter =>
+            parameter.ParameterType == property.ReflectedType && parameter.IsDefined(typeof(AsParametersAttribute)));
+        if (container is null)
+        {
+            return null;
+        }
+
+        int containerIndex = container.Position;
+        return invocation => invocation.Arguments[containerIndex] is object argument ? property.GetValue(argument) : null;
+    }
+
+    private static ParameterInfo? FindBodyParameter(EndpointBuilder endpoint, Type bodyType)
     {
         ParameterInfo? inferredBody = null;
-        foreach (ParameterInfo parameter in handler.GetParameters())
+        foreach (IParameterBindingMetadata binding in endpoint.Metadata.OfType<IParameterBindingMetadata>())
         {
+            ParameterInfo parameter = binding.ParameterInfo;
             if (parameter.ParameterType != bodyType)
             {
                 continue;
@@ -63,7 +90,7 @@ public static class RequestValidationExtensions
                 return parameter;
             }
 
-            if (inferredBody is null && !attributes.Any(attribute =>
+            if (inferredBody is null && !binding.HasTryParse && !binding.HasBindAsync && !attributes.Any(attribute =>
                 attribute is IFromRouteMetadata or IFromQueryMetadata or IFromHeaderMetadata or IFromServiceMetadata
                     or FromKeyedServicesAttribute or IFromFormMetadata or AsParametersAttribute))
             {

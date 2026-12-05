@@ -158,7 +158,7 @@ Host stosuje wspólny filtr do endpointów modułów. Filtr sprawdza ciało żą
 po odczytaniu JSON, jeśli dla tego typu jest zarejestrowany walidator.
 Brak pola `name`, wartość `null`, pusty tekst lub same białe znaki
 powodują HTTP 400 z odpowiedzią `ValidationProblemDetails` i listą komunikatów
-w `errors.Name`. Po udanym utworzeniu endpoint zwraca HTTP 201 i nagłówek `Location`.
+w `errors.name`. Po udanym utworzeniu endpoint zwraca HTTP 201 i nagłówek `Location`.
 
 Obie metody `IExampleApi` zwracają `Result<ExampleRecord>`. Wywołanie `CreateAsync`
 bez poprawnej nazwy zwraca błąd `Validation` z kodem `example.invalid_name`.

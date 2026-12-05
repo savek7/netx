@@ -23,6 +23,8 @@ namespace Modules.Defaults.Tests;
 
 public sealed class ModuleTests
 {
+    private static readonly Uri examplesUri = new("/default/examples", UriKind.Relative);
+
     [Fact]
     public async Task PublicApiCreatesAndReadsRecordsFromTheContainer()
     {
@@ -63,7 +65,7 @@ public sealed class ModuleTests
         using HttpClient client = factory.CreateClient();
         using HttpResponseMessage openApi = await client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative));
         Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
-        using HttpResponseMessage response = await client.PostAsJsonAsync("/default/examples", new { Name = "From HTTP" });
+        using HttpResponseMessage response = await client.PostAsJsonAsync(examplesUri, new { Name = "From HTTP" });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         HttpExample? created = await response.Content.ReadFromJsonAsync<HttpExample>();
@@ -96,15 +98,17 @@ public sealed class ModuleTests
         using HttpClient client = factory.CreateClient();
         using StringContent content = new(json, Encoding.UTF8, "application/json");
 
-        using HttpResponseMessage response = await client.PostAsync(new Uri("/default/examples", UriKind.Relative), content);
+        using HttpResponseMessage response = await client.PostAsync(examplesUri, content);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+
         ValidationProblemDetails? problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+
         Assert.NotNull(problem);
         Assert.Equal(400, problem.Status);
         KeyValuePair<string, string[]> error = Assert.Single(problem.Errors);
-        Assert.Equal("Name", error.Key);
+        Assert.Equal("name", error.Key);
         Assert.NotEmpty(error.Value);
         Assert.All(error.Value, message => Assert.False(string.IsNullOrWhiteSpace(message)));
         Assert.Equal(0, factory.Repository.Count);
@@ -118,7 +122,7 @@ public sealed class ModuleTests
             builder => builder.ConfigureServices(services => services.RemoveAll<IValidator<CreateExampleRequest>>()));
         using HttpClient client = withoutValidator.CreateClient();
 
-        using HttpResponseMessage response = await client.PostAsJsonAsync("/default/examples", new { Name = "Without validator" });
+        using HttpResponseMessage response = await client.PostAsJsonAsync(examplesUri, new { Name = "Without validator" });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
@@ -132,7 +136,7 @@ public sealed class ModuleTests
         using HttpClient client = factory.CreateClient();
         using StringContent content = new(json, Encoding.UTF8, "application/json");
 
-        using HttpResponseMessage response = await client.PostAsync(new Uri("/default/examples", UriKind.Relative), content);
+        using HttpResponseMessage response = await client.PostAsync(examplesUri, content);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
@@ -147,7 +151,7 @@ public sealed class ModuleTests
         using HttpClient client = factory.CreateClient();
         using StringContent content = new("<example><name>Example</name></example>", Encoding.UTF8, "application/xml");
 
-        using HttpResponseMessage response = await client.PostAsync(new Uri("/default/examples", UriKind.Relative), content);
+        using HttpResponseMessage response = await client.PostAsync(examplesUri, content);
 
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
         Assert.Equal(0, factory.Repository.Count);
@@ -204,7 +208,7 @@ public sealed class ModuleTests
     {
         await using WebApplicationFactory<Program> factory = new TestFactory(environment);
         using HttpClient client = factory.CreateClient();
-        using HttpResponseMessage post = await client.PostAsJsonAsync("/default/examples", new { Name = "Example" });
+        using HttpResponseMessage post = await client.PostAsJsonAsync(examplesUri, new { Name = "Example" });
         using HttpResponseMessage get = await client.GetAsync(new Uri($"/default/examples/{Guid.NewGuid()}", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NotFound, post.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);

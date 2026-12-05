@@ -26,7 +26,7 @@ internal static class ExampleEndpoints
             {
                 operation.RequestBody!.Content!["application/json"].Example = new JsonObject { ["name"] = "Example" };
                 operation.Responses!["201"].Description = "Created; the Location header identifies the new record.";
-                operation.Responses["400"].Description = "The name is blank or missing. Validation messages are listed under errors.Name.";
+                operation.Responses["400"].Description = "The name is blank or missing. Validation messages are listed under errors.name.";
                 return Task.CompletedTask;
             });
         group.MapGet("/{id:guid}", Get)
