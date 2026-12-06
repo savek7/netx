@@ -5,10 +5,13 @@ using System.Text.Json.Nodes;
 using System.Collections.Concurrent;
 using FluentValidation;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Modules.Defaults;
 using Modules.Defaults.Application;
 using Modules.Defaults.Domain;
@@ -130,7 +133,7 @@ public sealed class ModuleTests
     [Theory]
     [InlineData("{")]
     [InlineData("""{"name":42}""")]
-    public async Task CreatePreservesBadRequestForUnreadableJson(string json)
+    public async Task CreateReturnsGeneralProblemForUnreadableJson(string json)
     {
         await using TestFactory factory = new("Development");
         using HttpClient client = factory.CreateClient();
@@ -139,9 +142,102 @@ public sealed class ModuleTests
         using HttpResponseMessage response = await client.PostAsync(examplesUri, content);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
-        Assert.StartsWith("Microsoft.AspNetCore.Http.BadHttpRequestException:", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        AssertGeneralProblem(problem, HttpStatusCode.BadRequest);
+        Assert.Null(problem["errors"]);
+        Assert.DoesNotContain("Exception", problem.ToJsonString(), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, factory.Repository.Count);
+    }
+
+    [Fact]
+    public async Task UnknownRouteReturnsProblemEvenWhenHtmlIsRequested()
+    {
+        await using TestFactory factory = new("Development");
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/unknown-route", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        AssertGeneralProblem(problem, HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task UnsupportedMethodReturnsProblemAndPreservesAllow()
+    {
+        await using TestFactory factory = new("Development");
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage response = await client.PutAsync(examplesUri, null);
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Contains("POST", response.Content.Headers.Allow);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        AssertGeneralProblem(problem, HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Fact]
+    public async Task HeadForUnknownRouteHasStatusAndHeadersButNoBody()
+    {
+        await using TestFactory factory = new("Development");
+        using HttpClient client = factory.CreateClient();
+        using HttpRequestMessage request = new(HttpMethod.Head, new Uri("/unknown-route", UriKind.Relative));
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task UnhandledExceptionReturnsSafeProblemAndLogsExceptionWithTraceId()
+    {
+        await using TestFactory factory = new("Development");
+        using CapturingLoggerProvider logs = new();
+        await using WebApplicationFactory<Program> failing = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IExampleRepository>();
+                services.AddSingleton<IExampleRepository>(new FailingExampleRepository());
+                services.RemoveAll<ILoggerFactory>();
+                services.AddSingleton<ILoggerFactory>(_ => new LoggerFactory(new[] { logs }));
+            });
+        });
+        using HttpClient client = failing.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri($"/default/examples/{Guid.NewGuid()}", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        string body = await response.Content.ReadAsStringAsync();
+        JsonNode problem = JsonNode.Parse(body)!;
+        AssertGeneralProblem(problem, HttpStatusCode.InternalServerError);
+        Assert.DoesNotContain(FailingExampleRepository.ExceptionMessage, body, StringComparison.Ordinal);
+        string traceId = (string)problem["traceId"]!;
+        Assert.Contains(logs.Entries, entry =>
+            entry.Exception?.Message == FailingExampleRepository.ExceptionMessage &&
+            entry.Message.Contains(traceId, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task NoContentSuccessRemainsEmpty()
+    {
+        await using TestFactory factory = new("Development");
+        await using WebApplicationFactory<Program> withNoContent = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new NoContentStartupFilter())));
+        using HttpClient client = withNoContent.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/test-no-content", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Null(response.Content.Headers.ContentType);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
@@ -222,6 +318,14 @@ public sealed class ModuleTests
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IExampleApi>());
     }
 
+    private static void AssertGeneralProblem(JsonNode problem, HttpStatusCode status)
+    {
+        Assert.Equal("about:blank", (string?)problem["type"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)problem["title"]));
+        Assert.Equal((int)status, (int?)problem["status"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)problem["traceId"]));
+    }
+
     private sealed class TestFactory(string environment) : WebApplicationFactory<Program>
     {
         public FakeExampleRepository Repository { get; } = new();
@@ -234,6 +338,54 @@ public sealed class ModuleTests
                 services.RemoveAll<IExampleRepository>();
                 services.AddSingleton<IExampleRepository>(Repository);
             });
+        }
+    }
+
+    private sealed class NoContentStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            app.Use(async (context, nextMiddleware) =>
+            {
+                if (context.Request.Path == "/test-no-content")
+                {
+                    context.Response.StatusCode = StatusCodes.Status204NoContent;
+                    return;
+                }
+
+                await nextMiddleware(context);
+            });
+        };
+    }
+
+    private sealed class FailingExampleRepository : IExampleRepository
+    {
+        public const string ExceptionMessage = "Sensitive exception detail";
+
+        public Task AddAsync(Example example, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<Example?> GetAsync(Guid id, CancellationToken cancellationToken = default) => throw new InvalidOperationException(ExceptionMessage);
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        public ConcurrentBag<(string Message, Exception? Exception)> Entries { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(Entries);
+
+        public void Dispose() { }
+
+        private sealed class CapturingLogger(ConcurrentBag<(string Message, Exception? Exception)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                entries.Add((formatter(state, exception), exception));
+            }
         }
     }
 
