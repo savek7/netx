@@ -9,20 +9,56 @@ namespace Modules.Defaults.Tests;
 public sealed class ResultAndMediationTests
 {
     [Fact]
+    public void SingleFailureAutomaticallyExposesItsPrimaryError()
+    {
+        Error error = new("example.not_found", "Example was not found.", ErrorCategory.NotFound);
+
+        Assert.Equal(error, Result.Failure(error).PrimaryError);
+        Assert.Equal(error, Result<string>.Failure(error).PrimaryError);
+        Assert.Null(Result.Success().PrimaryError);
+        Assert.Null(Result<string>.Success("found").PrimaryError);
+    }
+
+    [Fact]
+    public void MultipleFailuresRequireASelectedPrimaryErrorInTheFullList()
+    {
+        Error first = new("first", "First error", ErrorCategory.Validation);
+        Error second = new("second", "Second error", ErrorCategory.Conflict);
+        Error other = new("other", "Other error", ErrorCategory.NotFound);
+        Error[] errors = [first, second];
+
+        Result failure = Result.Failure(second, errors);
+        Result<string> typedFailure = Result<string>.Failure(second, errors);
+        errors[1] = first;
+
+        Assert.Equal(second, failure.PrimaryError);
+        Assert.Equal(second, typedFailure.PrimaryError);
+        Assert.Equal([first, second], failure.Errors);
+        Assert.Equal([first, second], typedFailure.Errors);
+        Assert.Throws<ArgumentException>(() => Result.Failure(first, second));
+        Assert.Throws<ArgumentException>(() => Result<string>.Failure(first, second));
+        Assert.Throws<ArgumentException>(() => Result.Failure(other, [first, second]));
+        Assert.Throws<ArgumentException>(() => Result<string>.Failure(other, [first, second]));
+        Assert.Throws<ArgumentNullException>(() => Result.Failure(null!, [first, second]));
+        Assert.Throws<ArgumentException>(() => Result<string>.Failure(first, []));
+    }
+
+    [Fact]
     public void ResultWithoutValueEnforcesItsInvariants()
     {
         Error first = new("first", "First error", ErrorCategory.Validation);
         Error second = new("second", "Second error", ErrorCategory.Conflict);
         Error[] errors = [first, second];
 
-        Result failure = Result.Failure(errors);
+        Result failure = Result.Failure(second, errors);
         errors[0] = second;
 
         Assert.True(failure.IsFailure);
         Assert.Equal([first, second], failure.Errors);
         Assert.Throws<ArgumentException>(() => Result.Failure());
-        Assert.Throws<ArgumentException>(() => Result.Failure(first, null!));
-        Assert.Throws<ArgumentNullException>(() => Result.Failure(null!));
+        Error[] withNull = [first, null!];
+        Assert.Throws<ArgumentException>(() => Result.Failure(withNull));
+        Assert.Throws<ArgumentNullException>(() => Result.Failure((Error[])null!));
 
         Result success = Result.Success();
         Assert.True(success.IsSuccess);
@@ -35,7 +71,7 @@ public sealed class ResultAndMediationTests
         Error first = new("first", "First error", ErrorCategory.Validation);
         Error second = new("second", "Second error", ErrorCategory.Conflict);
         Error[] errors = [first, second];
-        Result<string> failure = Result<string>.Failure(errors);
+        Result<string> failure = Result<string>.Failure(second, errors);
         errors[0] = second;
 
         Assert.True(failure.IsFailure);

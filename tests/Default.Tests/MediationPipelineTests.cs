@@ -48,7 +48,7 @@ namespace Modules.Defaults.Tests
             List<string> calls = [];
             Error invalid = new("command.invalid", "Invalid command", ErrorCategory.Validation);
             Error conflict = new("command.conflict", "Conflicting command", ErrorCategory.Conflict);
-            Result<string> expected = isSuccess ? Result<string>.Success("resolved") : Result<string>.Failure(invalid, conflict);
+            Result<string> expected = isSuccess ? Result<string>.Success("resolved") : Result<string>.Failure(conflict, [invalid, conflict]);
             ServiceCollection services = CreateServices();
             services.AddScoped<IPipelineBehavior<ValueCommand, Result<string>>>(_ =>
                 new RecordingBehavior<ValueCommand, Result<string>>("first", calls, source.Token));
@@ -71,6 +71,7 @@ namespace Modules.Defaults.Tests
             {
                 Assert.True(result.IsFailure);
                 Assert.Equal([invalid, conflict], result.Errors);
+                Assert.Equal(conflict, result.PrimaryError);
             }
         }
 

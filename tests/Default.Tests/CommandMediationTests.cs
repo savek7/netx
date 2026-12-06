@@ -60,8 +60,9 @@ public sealed class CommandMediationTests
         }), source.Token);
 
         Assert.True(success.IsSuccess);
-        Result failure = await mediator.SendAsync(new NoValueCommand(_ => Result.Failure(first, second)));
+        Result failure = await mediator.SendAsync(new NoValueCommand(_ => Result.Failure(second, [first, second])));
         Assert.Equal([first, second], failure.Errors);
+        Assert.Equal(second, failure.PrimaryError);
         Assert.Same(technicalFailure, await Assert.ThrowsAsync<InvalidOperationException>(
             () => mediator.SendAsync(new NoValueCommand(_ => throw technicalFailure))));
 

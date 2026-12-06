@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Collections.Concurrent;
 using FluentValidation;
@@ -20,6 +21,7 @@ using Modules.Defaults.PublicApi;
 using Tools.Modularity;
 using Tools.Mediation.MediatR;
 using Tools.Results;
+using Tools.Http.Errors;
 using Xunit;
 
 namespace Modules.Defaults.Tests;
@@ -48,7 +50,10 @@ public sealed class ModuleTests
 
         Assert.NotEqual(Guid.Empty, created.Id);
         Assert.Equal(created, (await api.FindByIdAsync(created.Id)).Value);
-        Assert.Equal(ErrorCategory.NotFound, (await api.FindByIdAsync(Guid.NewGuid())).Errors[0].Category);
+        Result<ExampleRecord> missing = await api.FindByIdAsync(Guid.NewGuid());
+        Assert.Equal(ErrorCategory.NotFound, missing.PrimaryError?.Category);
+        Assert.Equal("example.not_found", missing.PrimaryError?.Code);
+        Assert.Equal(missing.PrimaryError, Assert.Single(missing.Errors));
         foreach (string? invalidName in new string?[] { null, "", "  " })
         {
             Result<ExampleRecord> invalid = await api.CreateAsync(invalidName);
@@ -88,6 +93,12 @@ public sealed class ModuleTests
         Assert.Equal(fromApi.Name, fetchedFromApi?.Name);
         using HttpResponseMessage missing = await client.GetAsync(new Uri($"/default/examples/{Guid.NewGuid()}", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("application/problem+json", missing.Content.Headers.ContentType?.MediaType);
+        JsonNode missingProblem = JsonNode.Parse(await missing.Content.ReadAsStringAsync())!;
+        Assert.Equal("https://github.com/savek7/netx/blob/main/docs/http-problems/default.md#brak-obiektu-example", (string?)missingProblem["type"]);
+        Assert.Equal("Example not found", (string?)missingProblem["title"]);
+        Assert.Equal(404, (int?)missingProblem["status"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)missingProblem["traceId"]));
     }
 
     [Theory]
@@ -163,6 +174,49 @@ public sealed class ModuleTests
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         AssertGeneralProblem(problem, HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ProblemFieldsKeepTheirContractNamesWithCustomJsonNaming()
+    {
+        await using TestFactory factory = new("Development");
+        await using WebApplicationFactory<Program> withCustomJson = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.ConfigureHttpJsonOptions(options =>
+                options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower)));
+        using HttpClient client = withCustomJson.CreateClient();
+
+        using HttpResponseMessage missing = await client.GetAsync(new Uri($"/default/examples/{Guid.NewGuid()}", UriKind.Relative));
+        using HttpResponseMessage unknown = await client.GetAsync(new Uri("/unknown-route", UriKind.Relative));
+
+        JsonNode missingProblem = JsonNode.Parse(await missing.Content.ReadAsStringAsync())!;
+        JsonNode unknownProblem = JsonNode.Parse(await unknown.Content.ReadAsStringAsync())!;
+        Assert.False(string.IsNullOrWhiteSpace((string?)missingProblem["traceId"]));
+        Assert.Null(missingProblem["trace_id"]);
+        AssertGeneralProblem(unknownProblem, HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(ErrorCategory.Validation, 400)]
+    [InlineData(ErrorCategory.NotFound, 404)]
+    [InlineData(ErrorCategory.Conflict, 409)]
+    [InlineData(ErrorCategory.BusinessRule, 422)]
+    public async Task PrimaryErrorDeterminesHttpStatusAndProblemType(ErrorCategory category, int expectedStatus)
+    {
+        await using TestFactory factory = new("Development");
+        await using WebApplicationFactory<Program> withErrors = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new ErrorResultStartupFilter(category))));
+        using HttpClient client = withErrors.CreateClient();
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/test-error", UriKind.Relative));
+
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("https://example.test/problems/selected", (string?)problem["type"]);
+        Assert.Equal("Selected error", (string?)problem["title"]);
+        Assert.Equal(expectedStatus, (int?)problem["status"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)problem["traceId"]));
     }
 
     [Fact]
@@ -288,7 +342,17 @@ public sealed class ModuleTests
         Assert.False(string.IsNullOrWhiteSpace((string?)get["parameters"]![0]!["description"]));
         Assert.NotNull(get["responses"]!["200"]!["content"]!["application/json"]!["schema"]);
         Assert.Null(get["responses"]!["400"]);
-        Assert.NotNull(get["responses"]!["404"]);
+        JsonNode? missingProblemSchema = get["responses"]!["404"]?["content"]?["application/problem+json"]?["schema"];
+        Assert.NotNull(missingProblemSchema);
+        Assert.Equal("#/components/schemas/HttpErrorProblem", (string?)missingProblemSchema["$ref"]);
+        JsonNode missingProblem = runtime["components"]!["schemas"]!["HttpErrorProblem"]!;
+        foreach (string field in new[] { "type", "title", "status", "traceId" })
+        {
+            Assert.NotNull(missingProblem["properties"]?[field]);
+            Assert.Contains(missingProblem["required"]!.AsArray(), value => (string?)value == field);
+        }
+        Assert.Contains("https://github.com/savek7/netx/blob/main/docs/http-problems/default.md#brak-obiektu-example",
+            (string?)get["responses"]!["404"]!["description"], StringComparison.Ordinal);
         Assert.NotNull(runtime["components"]!["schemas"]!["CreateExampleRequest"]!["properties"]!["name"]);
         Assert.NotNull(runtime["components"]!["schemas"]!["ExampleResponse"]!["properties"]!["id"]);
         Assert.True(JsonNode.DeepEquals(post, artifact["paths"]!["/default/examples"]!["post"]));
@@ -351,6 +415,32 @@ public sealed class ModuleTests
                 if (context.Request.Path == "/test-no-content")
                 {
                     context.Response.StatusCode = StatusCodes.Status204NoContent;
+                    return;
+                }
+
+                await nextMiddleware(context);
+            });
+        };
+    }
+
+    private sealed class ErrorResultStartupFilter(ErrorCategory category) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            app.Use(async (context, nextMiddleware) =>
+            {
+                if (context.Request.Path == "/test-error")
+                {
+                    Error first = new("first", "First error", ErrorCategory.BusinessRule);
+                    Error selected = new("selected", "Selected error", category);
+                    Result result = Result.Failure(selected, [first, selected]);
+                    Dictionary<string, ProblemType> types = new(StringComparer.Ordinal)
+                    {
+                        ["first"] = new("https://example.test/problems/first", "First error"),
+                        ["selected"] = new("https://example.test/problems/selected", "Selected error")
+                    };
+                    await new ErrorProblemResult(result.PrimaryError!, types).ExecuteAsync(context);
                     return;
                 }
 
