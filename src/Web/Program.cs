@@ -3,6 +3,7 @@ using Scalar.AspNetCore;
 using Tools.Http.Validation;
 using Tools.Logging;
 using Web;
+using Web.Errors;
 
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
 {
@@ -12,6 +13,7 @@ var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
 });
+HostErrors.RegisterServices(builder.Services);
 
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -21,6 +23,8 @@ var modules = HostModules.Create(builder.Environment);
 HostModules.RegisterServices(builder.Services, modules);
 
 var app = builder.Build();
+
+HostErrors.Configure(app);
 
 if (app.Environment.IsDevelopment())
 {
