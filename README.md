@@ -178,6 +178,17 @@ przewidziane we wspólnym kontrakcie modułów i sposób ich obsługi przez klie
 
 Obie metody `IExampleApi` zwracają `Result<ExampleRecord>`. Wywołanie `CreateAsync`
 bez poprawnej nazwy zwraca błąd `Validation` z kodem `example.invalid_name`.
+Odczyt nieistniejącego rekordu zwraca `example.not_found` jako `PrimaryError`;
+przez HTTP ten błąd ma katalogowy typ problemu, odrębny od `about:blank`
+dla nieznanej trasy.
+
+Wyniki `Result<T>` i `Result` udostępniają wszystkie błędy w `Errors`. Dla jednego
+błędu `PrimaryError` jest wybierany automatycznie, a dla sukcesu ma wartość `null`.
+Przy wielu błędach przypadek użycia wskazuje główny błąd, który musi występować
+na pełnej liście, np. `Result.Failure(conflict, [validation, conflict])`.
+Wspólne `ErrorProblemResult` dobiera status na podstawie kategorii tego błędu,
+a jego typ i tytuł na podstawie kodu w katalogu modułu. Każdy kod przekazywany
+do tego mapowania musi mieć definicję typu; brak definicji jest błędem konfiguracji.
 
 ## Pipeline poleceń i zapytań
 

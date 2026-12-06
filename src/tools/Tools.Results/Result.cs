@@ -33,15 +33,43 @@ public sealed record Error
 
 public sealed class Result
 {
-    private Result(IReadOnlyList<Error> errors) => Errors = errors;
+    private Result(IReadOnlyList<Error> errors, Error? primaryError)
+    {
+        Errors = errors;
+        PrimaryError = primaryError;
+    }
 
     public bool IsSuccess => Errors.Count == 0;
     public bool IsFailure => !IsSuccess;
     public IReadOnlyList<Error> Errors { get; }
+    public Error? PrimaryError { get; }
 
-    public static Result Success() => new(Array.Empty<Error>());
+    public static Result Success() => new(Array.Empty<Error>(), null);
 
-    public static Result Failure(params Error[] errors) => new(CopyFailureErrors(errors));
+    public static Result Failure(params Error[] errors)
+    {
+        IReadOnlyList<Error> copy = CopyFailureErrors(errors);
+        return new(copy, SingleError(copy));
+    }
+
+    public static Result Failure(Error primaryError, Error[] errors)
+    {
+        IReadOnlyList<Error> copy = CopyFailureErrors(errors);
+        return new(copy, ValidatePrimaryError(primaryError, copy));
+    }
+
+    internal static Error SingleError(IReadOnlyList<Error> errors) => errors.Count == 1
+        ? errors[0]
+        : throw new ArgumentException("A primary error must be selected when there are multiple errors.", nameof(errors));
+
+    internal static Error ValidatePrimaryError(Error primaryError, IReadOnlyList<Error> errors)
+    {
+        ArgumentNullException.ThrowIfNull(primaryError);
+
+        return errors.Contains(primaryError)
+            ? primaryError
+            : throw new ArgumentException("The primary error must be included in the errors.", nameof(primaryError));
+    }
 
     internal static IReadOnlyList<Error> CopyFailureErrors(Error[] errors)
     {
@@ -68,15 +96,17 @@ public sealed class Result<T>
         Errors = Array.Empty<Error>();
     }
 
-    private Result(IReadOnlyList<Error> errors)
+    private Result(IReadOnlyList<Error> errors, Error primaryError)
     {
         Errors = errors;
+        PrimaryError = primaryError;
     }
 
     public bool IsSuccess { get; }
     public bool IsFailure => !IsSuccess;
     public T Value => IsSuccess ? value! : throw new InvalidOperationException("A failed result has no value.");
     public IReadOnlyList<Error> Errors { get; }
+    public Error? PrimaryError { get; }
 
     public static Result<T> Success(T value)
     {
@@ -85,5 +115,15 @@ public sealed class Result<T>
         return new(value);
     }
 
-    public static Result<T> Failure(params Error[] errors) => new(Result.CopyFailureErrors(errors));
+    public static Result<T> Failure(params Error[] errors)
+    {
+        IReadOnlyList<Error> copy = Result.CopyFailureErrors(errors);
+        return new(copy, Result.SingleError(copy));
+    }
+
+    public static Result<T> Failure(Error primaryError, Error[] errors)
+    {
+        IReadOnlyList<Error> copy = Result.CopyFailureErrors(errors);
+        return new(copy, Result.ValidatePrimaryError(primaryError, copy));
+    }
 }
