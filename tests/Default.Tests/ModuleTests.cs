@@ -190,8 +190,19 @@ public sealed class ModuleTests
 
         JsonNode missingProblem = JsonNode.Parse(await missing.Content.ReadAsStringAsync())!;
         JsonNode unknownProblem = JsonNode.Parse(await unknown.Content.ReadAsStringAsync())!;
+        JsonNode openApi = JsonNode.Parse(await client.GetStringAsync(new Uri("/openapi/v1.json", UriKind.Relative)))!;
+        JsonNode problemSchema = openApi["components"]!["schemas"]!["HttpErrorProblem"]!;
+
+        foreach (string field in new[] { "type", "title", "status", "traceId" })
+        {
+            Assert.NotNull(missingProblem[field]);
+            Assert.NotNull(problemSchema["properties"]?[field]);
+            Assert.Contains(problemSchema["required"]!.AsArray(), value => (string?)value == field);
+        }
+
         Assert.False(string.IsNullOrWhiteSpace((string?)missingProblem["traceId"]));
         Assert.Null(missingProblem["trace_id"]);
+        Assert.Null(problemSchema["properties"]?["trace_id"]);
         AssertGeneralProblem(unknownProblem, HttpStatusCode.NotFound);
     }
 
