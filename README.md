@@ -173,6 +173,9 @@ Brak pola `name`, wartość `null`, pusty tekst lub same białe znaki
 powodują HTTP 400 z odpowiedzią `ValidationProblemDetails` i listą komunikatów
 w `errors.name`. Po udanym utworzeniu endpoint zwraca HTTP 201 i nagłówek `Location`.
 
+[Katalog typów problemów HTTP](docs/http-problems/README.md) opisuje typy
+przewidziane we wspólnym kontrakcie modułów i sposób ich obsługi przez klienta.
+
 Obie metody `IExampleApi` zwracają `Result<ExampleRecord>`. Wywołanie `CreateAsync`
 bez poprawnej nazwy zwraca błąd `Validation` z kodem `example.invalid_name`.
 

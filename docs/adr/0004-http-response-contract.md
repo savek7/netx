@@ -10,7 +10,7 @@ Odpowiedzi sukcesu zwracają dane określone przez endpoint bez wspólnej kopert
 
 Każda odpowiedź z ciałem `ProblemDetails` zawiera `type`, `title`, `status` i `traceId`. Pole `status` odpowiada statusowi HTTP. `detail` jest opcjonalnym komunikatem dla klienta. W pierwszej wersji pomijamy `instance`. Klient rozpoznaje własny typ problemu projektu po stabilnym adresie `type` prowadzącym do opisu w dokumentacji repozytorium. Problemy ogólne mają `type` równe `about:blank`, a ich znaczenie wynika ze statusu HTTP. `title` i `detail` służą do odczytu przez człowieka.
 
-Układ katalogu typów problemów i docelowe adresy ustalimy w osobnym zgłoszeniu przed opublikowaniem pierwszych własnych typów.
+[Katalog typów problemów HTTP](../http-problems/README.md) podaje adresy typów wspólnych i typów modułów.
 
 `ValidationProblemDetails` rozszerza ten format o `errors`, mapę ścieżek pól JSON na listy komunikatów. Błąd walidacji żądania po odczytaniu JSON zwraca `400` z tą mapą zgodnie z [ADR 0003](0003-http-request-validation.md). Niepoprawny JSON daje `400` z ogólnym `ProblemDetails` i bezpiecznym komunikatem. Błąd `Validation` z przypadku użycia również zwraca `400`. Warstwa HTTP dodaje do niego `errors`, gdy może przypisać komunikaty do konkretnych pól żądania.
 
