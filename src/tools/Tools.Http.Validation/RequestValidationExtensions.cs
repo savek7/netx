@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Tools.Http.Errors;
 
 namespace Tools.Http.Validation;
 
@@ -45,7 +46,7 @@ public static class RequestValidationExtensions
         JsonOptions jsonOptions = context.ApplicationServices.GetRequiredService<IOptions<JsonOptions>>().Value;
         RequestValidationFilter filter = new(getRequest, validatorType, new JsonPropertyPathMapper(bodyType, jsonOptions.SerializerOptions));
         endpoint.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status400BadRequest, typeof(HttpValidationProblemDetails), ["application/problem+json"]));
+            StatusCodes.Status400BadRequest, typeof(HttpValidationErrorProblem), ["application/problem+json"]));
 
         return invocation => filter.InvokeAsync(invocation, next);
     }

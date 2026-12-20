@@ -171,7 +171,9 @@ Host stosuje wspólny filtr do endpointów modułów. Filtr sprawdza ciało żą
 po odczytaniu JSON, jeśli dla tego typu jest zarejestrowany walidator.
 Brak pola `name`, wartość `null`, pusty tekst lub same białe znaki
 powodują HTTP 400 z odpowiedzią `ValidationProblemDetails` i listą komunikatów
-w `errors.name`. Po udanym utworzeniu endpoint zwraca HTTP 201 i nagłówek `Location`.
+w `errors.name`. Odpowiedź zawiera katalogowy typ walidacji i `traceId`.
+Niepoprawny JSON zwraca ogólny problem `400` z bezpiecznym komunikatem, bez
+mapy `errors`. Po udanym utworzeniu endpoint zwraca HTTP 201 i nagłówek `Location`.
 
 [Katalog typów problemów HTTP](docs/http-problems/README.md) opisuje typy
 przewidziane we wspólnym kontrakcie modułów i sposób ich obsługi przez klienta.

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using System.Collections.Concurrent;
 using FluentValidation;
 using Microsoft.AspNetCore.Hosting;
@@ -120,7 +121,10 @@ public sealed class ModuleTests
         ValidationProblemDetails? problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
 
         Assert.NotNull(problem);
+        Assert.Equal("https://github.com/savek7/netx/blob/main/docs/http-problems/README.md#walidacja-zadania", problem.Type);
+        Assert.Equal("One or more validation errors occurred.", problem.Title);
         Assert.Equal(400, problem.Status);
+        Assert.False(string.IsNullOrWhiteSpace(problem.Extensions["traceId"]?.ToString()));
         KeyValuePair<string, string[]> error = Assert.Single(problem.Errors);
         Assert.Equal("name", error.Key);
         Assert.NotEmpty(error.Value);
@@ -141,6 +145,61 @@ public sealed class ModuleTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
+    [Fact]
+    public async Task CreateMapsUseCaseValidationToTheNameField()
+    {
+        await using TestFactory factory = new("Development");
+        await using WebApplicationFactory<Program> withoutValidator = factory.WithWebHostBuilder(
+            builder => builder.ConfigureServices(services => services.RemoveAll<IValidator<CreateExampleRequest>>()));
+        using HttpClient client = withoutValidator.CreateClient();
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(examplesUri, new { Name = "  " });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("https://github.com/savek7/netx/blob/main/docs/http-problems/default.md#niepoprawna-nazwa-example", (string?)problem["type"]);
+        Assert.Equal("Invalid example name", (string?)problem["title"]);
+        Assert.Equal(400, (int?)problem["status"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)problem["traceId"]));
+        Assert.Equal("Example name must not be blank.", (string?)problem["errors"]?["name"]?[0]);
+        Assert.Equal(0, factory.Repository.Count);
+    }
+
+    [Fact]
+    public async Task CreateMapsUseCaseValidationToTheConfiguredJsonField()
+    {
+        await using TestFactory factory = new("Development");
+        await using WebApplicationFactory<Program> customized = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IValidator<CreateExampleRequest>>();
+                services.ConfigureHttpJsonOptions(options => options.SerializerOptions.TypeInfoResolver = new DefaultJsonTypeInfoResolver
+                {
+                    Modifiers =
+                    {
+                        contract =>
+                        {
+                            if (contract.Type == typeof(CreateExampleRequest))
+                            {
+                                contract.Properties.Single(property => property.Name == "name").Name = "nazwa";
+                            }
+                        }
+                    }
+                });
+            }));
+        using HttpClient client = customized.CreateClient();
+        using StringContent content = new("""{"nazwa":" "}""", Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage response = await client.PostAsync(examplesUri, content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("Example name must not be blank.", (string?)problem["errors"]?["nazwa"]?[0]);
+        Assert.Null(problem["errors"]?["name"]);
+        Assert.Equal(0, factory.Repository.Count);
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("""{"name":42}""")]
@@ -156,6 +215,7 @@ public sealed class ModuleTests
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         JsonNode problem = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         AssertGeneralProblem(problem, HttpStatusCode.BadRequest);
+        Assert.Equal("The request could not be read.", (string?)problem["detail"]);
         Assert.Null(problem["errors"]);
         Assert.DoesNotContain("Exception", problem.ToJsonString(), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, factory.Repository.Count);
@@ -187,9 +247,11 @@ public sealed class ModuleTests
 
         using HttpResponseMessage missing = await client.GetAsync(new Uri($"/default/examples/{Guid.NewGuid()}", UriKind.Relative));
         using HttpResponseMessage unknown = await client.GetAsync(new Uri("/unknown-route", UriKind.Relative));
+        using HttpResponseMessage invalid = await client.PostAsJsonAsync(examplesUri, new { Name = "" });
 
         JsonNode missingProblem = JsonNode.Parse(await missing.Content.ReadAsStringAsync())!;
         JsonNode unknownProblem = JsonNode.Parse(await unknown.Content.ReadAsStringAsync())!;
+        JsonNode validationProblem = JsonNode.Parse(await invalid.Content.ReadAsStringAsync())!;
         JsonNode openApi = JsonNode.Parse(await client.GetStringAsync(new Uri("/openapi/v1.json", UriKind.Relative)))!;
         JsonNode problemSchema = openApi["components"]!["schemas"]!["HttpErrorProblem"]!;
 
@@ -204,6 +266,9 @@ public sealed class ModuleTests
         Assert.Null(missingProblem["trace_id"]);
         Assert.Null(problemSchema["properties"]?["trace_id"]);
         AssertGeneralProblem(unknownProblem, HttpStatusCode.NotFound);
+        Assert.False(string.IsNullOrWhiteSpace((string?)validationProblem["traceId"]));
+        Assert.Null(validationProblem["trace_id"]);
+        Assert.NotNull(validationProblem["errors"]?["name"]);
     }
 
     [Theory]
@@ -228,6 +293,7 @@ public sealed class ModuleTests
         Assert.Equal("Selected error", (string?)problem["title"]);
         Assert.Equal(expectedStatus, (int?)problem["status"]);
         Assert.False(string.IsNullOrWhiteSpace((string?)problem["traceId"]));
+        Assert.Null(problem["errors"]);
     }
 
     [Fact]
@@ -342,10 +408,20 @@ public sealed class ModuleTests
         Assert.False(string.IsNullOrWhiteSpace((string?)post["description"]));
         Assert.Equal("Example", (string?)post["requestBody"]!["content"]!["application/json"]!["example"]!["name"]);
         Assert.NotNull(post["responses"]!["201"]!["content"]!["application/json"]!["schema"]);
-        JsonNode? validationProblem = post["responses"]!["400"]?["content"]?["application/problem+json"]?["schema"];
-        Assert.NotNull(validationProblem);
-        Assert.Equal("#/components/schemas/HttpValidationProblemDetails", (string?)validationProblem["$ref"]);
-        JsonNode? errorMessages = runtime["components"]!["schemas"]!["HttpValidationProblemDetails"]?["properties"]?["errors"]?["additionalProperties"];
+        JsonArray alternatives = post["responses"]!["400"]!["content"]!["application/problem+json"]!["schema"]!["oneOf"]!.AsArray();
+        Assert.Equal(2, alternatives.Count);
+        Assert.Contains(alternatives, schema => (string?)schema?["$ref"] == "#/components/schemas/HttpValidationErrorProblem");
+        JsonNode generalAlternative = Assert.Single(alternatives, schema => schema?["allOf"] is not null)!;
+        JsonArray generalConstraints = generalAlternative["allOf"]!.AsArray();
+        Assert.Contains(generalConstraints, schema => (string?)schema?["$ref"] == "#/components/schemas/HttpErrorProblem");
+        Assert.Contains(generalConstraints, schema => schema?["not"]?["required"]?.AsArray().Any(field => (string?)field == "errors") == true);
+        JsonNode validationProblem = runtime["components"]!["schemas"]!["HttpValidationErrorProblem"]!;
+        foreach (string field in new[] { "type", "title", "status", "traceId", "errors" })
+        {
+            Assert.NotNull(validationProblem["properties"]?[field]);
+            Assert.Contains(validationProblem["required"]!.AsArray(), value => (string?)value == field);
+        }
+        JsonNode? errorMessages = validationProblem["properties"]?["errors"]?["additionalProperties"];
         Assert.NotNull(errorMessages);
         Assert.Equal("array", (string?)errorMessages["type"]);
         Assert.Equal("string", (string?)errorMessages["items"]?["type"]);

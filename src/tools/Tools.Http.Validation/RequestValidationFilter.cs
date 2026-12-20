@@ -2,6 +2,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Tools.Http.Errors;
 
 namespace Tools.Http.Validation;
 
@@ -25,7 +26,7 @@ internal sealed class RequestValidationFilter(
 
         return validation.IsValid
             ? await next(context).ConfigureAwait(false)
-            : TypedResults.ValidationProblem(validation.Errors
+            : new RequestValidationProblemResult(validation.Errors
                 .GroupBy(error => pathMapper.Map(error.PropertyName), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Select(error => error.ErrorMessage).ToArray(), StringComparer.Ordinal));
     }

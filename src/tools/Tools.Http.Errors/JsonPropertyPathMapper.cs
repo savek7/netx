@@ -2,15 +2,17 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-namespace Tools.Http.Validation;
+namespace Tools.Http.Errors;
 
-internal sealed class JsonPropertyPathMapper(Type requestType, JsonSerializerOptions serializerOptions)
+public sealed class JsonPropertyPathMapper(Type requestType, JsonSerializerOptions serializerOptions)
 {
     private readonly Type requestType = requestType;
     private readonly JsonSerializerOptions serializerOptions = serializerOptions;
 
     public string Map(string path)
     {
+        ArgumentNullException.ThrowIfNull(path);
+
         string[] segments = path.Split('.');
         Type? currentType = requestType;
         for (int i = 0; i < segments.Length && currentType is not null; i++)
