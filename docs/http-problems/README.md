@@ -66,7 +66,7 @@ Przykładowa odpowiedź na `POST /default/examples` z niepoprawnym JSON
   "type": "about:blank",
   "title": "Bad Request",
   "status": 400,
-  "detail": "The request body could not be read.",
+  "detail": "The request could not be read.",
   "traceId": "0HNEXAMPLE:00000002"
 }
 ```

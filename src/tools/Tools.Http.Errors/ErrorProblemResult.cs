@@ -5,7 +5,9 @@ namespace Tools.Http.Errors;
 
 public sealed record ProblemType(string Type, string Title);
 
-public sealed class ErrorProblemResult(Error primaryError, IReadOnlyDictionary<string, ProblemType> problemTypes) : IResult
+public sealed class ErrorProblemResult(
+    Error primaryError, IReadOnlyDictionary<string, ProblemType> problemTypes,
+    IReadOnlyDictionary<string, string[]>? validationErrors = null) : IResult
 {
     public Task ExecuteAsync(HttpContext httpContext)
     {
@@ -27,6 +29,8 @@ public sealed class ErrorProblemResult(Error primaryError, IReadOnlyDictionary<s
             _ => throw new InvalidOperationException("Unknown error category.")
         };
 
-        return ProblemResponseWriter.WriteAsync(httpContext, status, problemType.Type, problemType.Title);
+        return primaryError.Category == ErrorCategory.Validation && validationErrors is not null
+            ? ProblemResponseWriter.WriteValidationAsync(httpContext, problemType.Type, problemType.Title, validationErrors)
+            : ProblemResponseWriter.WriteAsync(httpContext, status, problemType.Type, problemType.Title);
     }
 }

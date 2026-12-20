@@ -12,10 +12,24 @@ public static class ProblemResponseWriter
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        await WriteAsync(context, statusCode, "about:blank", ReasonPhrases.GetReasonPhrase(statusCode));
+        string? detail = statusCode == StatusCodes.Status400BadRequest ? "The request could not be read." : null;
+        await WriteAsync(context, statusCode, "about:blank", ReasonPhrases.GetReasonPhrase(statusCode), detail);
     }
 
-    internal static async Task WriteAsync(HttpContext context, int statusCode, string type, string title)
+    internal static async Task WriteAsync(HttpContext context, int statusCode, string type, string title, string? detail = null)
+    {
+        HttpErrorProblem response = new(type, title, statusCode, context.TraceIdentifier, detail);
+        await WriteBodyAsync(context, statusCode, response);
+    }
+
+    internal static async Task WriteValidationAsync(
+        HttpContext context, string type, string title, IReadOnlyDictionary<string, string[]> errors)
+    {
+        HttpValidationErrorProblem response = new(type, title, StatusCodes.Status400BadRequest, context.TraceIdentifier, errors);
+        await WriteBodyAsync(context, StatusCodes.Status400BadRequest, response);
+    }
+
+    private static async Task WriteBodyAsync<T>(HttpContext context, int statusCode, T response)
     {
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/problem+json";
@@ -24,7 +38,6 @@ public static class ProblemResponseWriter
             return;
         }
 
-        HttpErrorProblem response = new(type, title, statusCode, context.TraceIdentifier);
         await context.Response.WriteAsJsonAsync(response, problemJsonOptions, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
     }
 }

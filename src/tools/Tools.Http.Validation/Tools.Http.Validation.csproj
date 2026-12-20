@@ -2,5 +2,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="FluentValidation" />
+    <ProjectReference Include="..\Tools.Http.Errors\Tools.Http.Errors.csproj" />
   </ItemGroup>
 </Project>

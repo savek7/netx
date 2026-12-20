@@ -3,16 +3,19 @@ using Tools.Mediation.Abstractions;
 using Tools.Results;
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Modules.Defaults.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
 using Tools.Http.Errors;
 
 namespace Modules.Defaults.Presentation;
 
-internal readonly record struct CreateExampleRequest(string? Name);
+internal readonly record struct CreateExampleRequest([property: JsonPropertyName("name")] string? Name);
 internal sealed record ExampleResponse(Guid Id, string Name);
 
 internal static class ExampleEndpoints
@@ -23,11 +26,29 @@ internal static class ExampleEndpoints
         group.MapPost("/", Create)
             .WithSummary("Create an example")
             .WithDescription("Creates an example with a nonblank name. The response contains the created record and its Location header.")
+            .Produces<ExampleResponse>(StatusCodes.Status201Created)
+            .Produces<HttpValidationErrorProblem>(StatusCodes.Status400BadRequest, "application/problem+json")
             .AddOpenApiOperationTransformer((operation, context, cancellationToken) =>
             {
                 operation.RequestBody!.Content!["application/json"].Example = new JsonObject { ["name"] = "Example" };
                 operation.Responses!["201"].Description = "Created; the Location header identifies the new record.";
-                operation.Responses["400"].Description = "The name is blank or missing. Validation messages are listed under errors.name.";
+                operation.Responses["400"].Description = "A missing or blank name produces validation messages under errors.name. Unreadable JSON produces a general problem without errors.";
+                OpenApiMediaType content = operation.Responses["400"].Content!["application/problem+json"];
+                content.Schema = new OpenApiSchema
+                {
+                    OneOf =
+                    [
+                        content.Schema!,
+                        new OpenApiSchema
+                        {
+                            AllOf =
+                            [
+                                new OpenApiSchemaReference(nameof(HttpErrorProblem), context.Document),
+                                new OpenApiSchema { Not = new OpenApiSchema { Required = new HashSet<string>(StringComparer.Ordinal) { "errors" } } }
+                            ]
+                        }
+                    ]
+                };
                 return Task.CompletedTask;
             });
         group.MapGet("/{id:guid}", Get)
@@ -43,7 +64,8 @@ internal static class ExampleEndpoints
             });
     }
 
-    private static async Task<Results<Created<ExampleResponse>, BadRequest>> Create(ICommandMediator mediator, CreateExampleRequest request, CancellationToken cancellationToken)
+    private static async Task<IResult> Create(
+        ICommandMediator mediator, CreateExampleRequest request, IOptions<JsonOptions> jsonOptions, CancellationToken cancellationToken)
     {
         Result<ExampleRecord> result = await mediator.SendAsync(new CreateExample(request.Name), cancellationToken);
 
@@ -53,12 +75,14 @@ internal static class ExampleEndpoints
             return TypedResults.Created($"/default/examples/{example.Id}", new ExampleResponse(example.Id, example.Name));
         }
 
-        if (result.Errors.All(error => error.Category == ErrorCategory.Validation))
+        Error primaryError = result.PrimaryError!;
+        Dictionary<string, string[]>? errors = null;
+        if (primaryError.Code == ExampleErrors.InvalidName.Code)
         {
-            return TypedResults.BadRequest();
+            JsonPropertyPathMapper mapper = new(typeof(CreateExampleRequest), jsonOptions.Value.SerializerOptions);
+            errors = new(StringComparer.Ordinal) { [mapper.Map(nameof(CreateExampleRequest.Name))] = [primaryError.Description] };
         }
-
-        throw new InvalidOperationException("Unexpected error while creating an example.");
+        return new ErrorProblemResult(primaryError, ExampleProblemTypes.ByCode, errors);
     }
 
     private static async Task<IResult> Get([Description("The GUID of the example to retrieve.")] Guid id, IQueryMediator mediator, CancellationToken cancellationToken)
