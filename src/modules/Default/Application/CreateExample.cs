@@ -16,9 +16,9 @@ internal sealed class CreateExampleHandler(IExampleRepository repository) : ICom
             return Result<ExampleRecord>.Failure(ExampleErrors.InvalidName);
         }
 
-        Example example = new(Guid.NewGuid(), command.Name);
+        Example example = new(command.Name);
         await repository.AddAsync(example, cancellationToken);
 
-        return Result<ExampleRecord>.Success(new ExampleRecord(example.Id, example.Name));
+        return Result<ExampleRecord>.Success(new ExampleRecord(example.PublicId, example.Name));
     }
 }

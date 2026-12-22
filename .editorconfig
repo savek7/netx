@@ -257,6 +257,9 @@ dotnet_diagnostic.CA1848.severity = none
 # S125: Sections of code should not be commented out
 dotnet_diagnostic.S125.severity = none
 
+# S1144: EF Core uses private setters to populate mapped properties.
+dotnet_diagnostic.S1144.severity = none
+
 # CA1305: Specify IFormatProvider
 dotnet_diagnostic.CA1305.severity = none
 

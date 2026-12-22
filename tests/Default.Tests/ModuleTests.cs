@@ -466,7 +466,7 @@ public sealed class ModuleTests
 
         public Task AddAsync(Example example, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<Example?> GetAsync(Guid id, CancellationToken cancellationToken = default) => throw new InvalidOperationException(ExceptionMessage);
+        public Task<Example?> GetAsync(Guid publicId, CancellationToken cancellationToken = default) => throw new InvalidOperationException(ExceptionMessage);
     }
 
     private sealed class CapturingLoggerProvider : ILoggerProvider
@@ -498,10 +498,15 @@ public sealed class ModuleTests
 
         public Task AddAsync(Example example, CancellationToken cancellationToken = default)
         {
-            examples[example.Id] = example;
+            if (example.PublicId == Guid.Empty)
+            {
+                example.PublicId = Guid.NewGuid();
+            }
+
+            examples[example.PublicId] = example;
             return Task.CompletedTask;
         }
-        public Task<Example?> GetAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(examples.GetValueOrDefault(id));
+        public Task<Example?> GetAsync(Guid publicId, CancellationToken cancellationToken = default) => Task.FromResult(examples.GetValueOrDefault(publicId));
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812", Justification = "Created by JSON deserialization.")]

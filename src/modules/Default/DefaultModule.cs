@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Tools.Modularity;
+using Tools.Persistence;
 
 namespace Modules.Defaults;
 
@@ -30,7 +31,7 @@ internal sealed class DefaultModuleImplementation : IModule
         {
             string connectionString = provider.GetRequiredService<IConfiguration>().GetConnectionString("Default")
                 ?? throw new InvalidOperationException("ConnectionStrings:Default is required.");
-            options.UseNpgsql(connectionString);
+            options.UseNpgsql(connectionString).AddInterceptors(new PublicIdSaveChangesInterceptor());
         });
         services.AddScoped<IExampleRepository, ExampleRepository>();
         services.AddCommandHandler<CreateExample, CreateExampleHandler, ExampleRecord>();
