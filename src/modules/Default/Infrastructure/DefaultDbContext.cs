@@ -15,7 +15,9 @@ internal sealed class DefaultDbContext(DbContextOptions<DefaultDbContext> option
         {
             entity.ToTable("Examples");
             entity.HasKey(example => example.Id);
-            entity.Property(example => example.Id).ValueGeneratedNever();
+            entity.Property(example => example.Id).UseIdentityAlwaysColumn();
+            entity.Property(example => example.PublicId).ValueGeneratedNever();
+            entity.HasIndex(example => example.PublicId).IsUnique().HasDatabaseName("UQ_Examples_PublicId");
             entity.Property(example => example.Name).IsRequired();
         });
     }

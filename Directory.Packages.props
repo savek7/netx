@@ -12,6 +12,7 @@
 		<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
 		<PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
 		<PackageVersion Include="FluentMigrator" Version="8.0.1" />
+		<PackageVersion Include="FluentMigrator.Extensions.Postgres" Version="8.0.1" />
 		<PackageVersion Include="FluentMigrator.Runner.Postgres" Version="8.0.1" />
 		<PackageVersion Include="FluentValidation" Version="12.2.0" />
 		<PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />

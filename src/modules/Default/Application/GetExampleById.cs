@@ -15,6 +15,6 @@ internal sealed class GetExampleByIdHandler(IExampleRepository repository) : IQu
 
         return example is null
             ? Result<ExampleRecord>.Failure(ExampleErrors.NotFound)
-            : Result<ExampleRecord>.Success(new ExampleRecord(example.Id, example.Name));
+            : Result<ExampleRecord>.Success(new ExampleRecord(example.PublicId, example.Name));
     }
 }
