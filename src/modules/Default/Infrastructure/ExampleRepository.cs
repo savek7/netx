@@ -12,6 +12,6 @@ internal sealed class ExampleRepository(DefaultDbContext context) : IExampleRepo
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    public Task<Example?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
-        context.Examples.AsNoTracking().SingleOrDefaultAsync(example => example.Id == id, cancellationToken);
+    public Task<Example?> GetAsync(Guid publicId, CancellationToken cancellationToken = default) =>
+        context.Examples.AsNoTracking().SingleOrDefaultAsync(example => example.PublicId == publicId, cancellationToken);
 }
