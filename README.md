@@ -70,8 +70,8 @@ pooling transakcji nie zachowuje blokady sesyjnej przez cały krok.
 
 ## Migracje podczas wdrożenia
 
-Wersja, która rozdziela identyfikatory `Example`, wymaga odtworzenia bazy modułu
-`Default` wraz z historią migracji. [ADR 0005](docs/adr/0005-public-record-identifiers.md)
+Migracja rozdzielająca identyfikatory `Example` zachowuje rekordy, ich GUID-y
+i zgodność z poprzednią wersją hosta. [ADR 0005](docs/adr/0005-public-record-identifiers.md)
 
 CI buduje obraz migracji i udostępnia go jako artefakt `netx-migrations` dla
 danego przebiegu. Pobierz i rozpakuj artefakt z tego samego commita co wdrażany

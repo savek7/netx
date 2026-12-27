@@ -8,37 +8,70 @@ public sealed class PublicIdSaveChangesInterceptor : SaveChangesInterceptor
 {
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
-        ApplyPublicIds(eventData);
+        foreach (PropertyEntry<IHasPublicId, Guid> property in PreparePublicIds(eventData))
+        {
+            PreservePublicId(property, property.EntityEntry.GetDatabaseValues());
+        }
+
         return result;
     }
 
-    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+    public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData,
         InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        ApplyPublicIds(eventData);
-        return ValueTask.FromResult(result);
+        foreach (PropertyEntry<IHasPublicId, Guid> property in PreparePublicIds(eventData))
+        {
+            PropertyValues? databaseValues = await property.EntityEntry.GetDatabaseValuesAsync(cancellationToken);
+            PreservePublicId(property, databaseValues);
+        }
+
+        return result;
     }
 
-    private static void ApplyPublicIds(DbContextEventData eventData)
+    private static List<PropertyEntry<IHasPublicId, Guid>> PreparePublicIds(DbContextEventData eventData)
     {
         ArgumentNullException.ThrowIfNull(eventData);
         if (eventData.Context is not DbContext context)
         {
-            return;
+            return [];
         }
 
+        List<PropertyEntry<IHasPublicId, Guid>> modifiedPublicIds = [];
         foreach (EntityEntry<IHasPublicId> entry in context.ChangeTracker.Entries<IHasPublicId>())
         {
             if (entry.State == EntityState.Added && entry.Entity.PublicId == Guid.Empty)
             {
                 entry.Entity.PublicId = Guid.NewGuid();
             }
-            else if (entry.State == EntityState.Modified && entry.Property(entity => entity.PublicId).IsModified)
+            else if (entry.State == EntityState.Modified)
             {
-                throw new InvalidOperationException("PublicId cannot be changed after the entity has been saved.");
+                PropertyEntry<IHasPublicId, Guid> property = entry.Property(entity => entity.PublicId);
+                if (property.IsModified)
+                {
+                    modifiedPublicIds.Add(property);
+                }
             }
         }
+
+        return modifiedPublicIds;
+    }
+
+    private static void PreservePublicId(PropertyEntry<IHasPublicId, Guid> property, PropertyValues? databaseValues)
+    {
+        if (databaseValues is null)
+        {
+            throw new DbUpdateConcurrencyException("The entity with a public identifier no longer exists.");
+        }
+
+        Guid savedPublicId = databaseValues.GetValue<Guid>(nameof(IHasPublicId.PublicId));
+        if (property.CurrentValue != savedPublicId)
+        {
+            throw new InvalidOperationException("PublicId cannot be changed after the entity has been saved.");
+        }
+
+        property.OriginalValue = savedPublicId;
+        property.IsModified = false;
     }
 }
